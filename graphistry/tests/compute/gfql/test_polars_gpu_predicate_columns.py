@@ -68,7 +68,9 @@ def test_gpu_filter_on_a_column_cudf_polars_cannot_hold_runs_on_the_host(monkeyp
 
 
 HOLDABLE = ["bool", "int8", "int16", "uint64", "float32", "string", "date", "datetime", "duration", "decimal", "list", "struct"]
-UNHOLDABLE = ["categorical", "enum", "null", "binary", "object", "array", "time", "int128", "list-of-categorical", "struct-with-categorical"]
+UNHOLDABLE = ["categorical", "enum", "null", "binary", "object", "array", "time", "int128", "list-of-categorical", "struct-with-categorical",
+              "list-of-struct", "list-of-list", "list-of-string", "struct-of-struct", "struct-of-decimal",
+              "struct-of-list-of-struct", "list-of-list-of-struct", "list-of-struct-of-list"]
 
 
 def column(pl: Any, kind: str) -> Any:
@@ -84,6 +86,13 @@ def column(pl: Any, kind: str) -> Any:
         "array": (pl.Array(pl.Int64, 2), [[1, 2], [3, 4], [5, 6]]), "time": (pl.Time, [time(1), time(2), time(1)]),
         "int128": (pl.Int128, [1, 2, 1]), "list-of-categorical": (pl.List(pl.Categorical), [[v] for v in texts]),
         "struct-with-categorical": (pl.Struct({"c": pl.Categorical}), [{"c": v} for v in texts]),
+        "list-of-struct": (pl.List(pl.Struct({"k": pl.Int64})), [[{"k": 1}], [], None]),
+        "list-of-list": (pl.List(pl.List(pl.Int64)), [[[1]], [], None]), "list-of-string": (pl.List(pl.String), [[v] for v in texts]),
+        "struct-of-struct": (pl.Struct({"c": pl.Struct({"k": pl.Int64})}), [{"c": {"k": 1}}, {"c": None}, None]),
+        "struct-of-decimal": (pl.Struct({"c": pl.Decimal(10, 2)}), [{"c": Decimal("1.25")}, {"c": None}, None]),
+        "struct-of-list-of-struct": (pl.Struct({"c": pl.List(pl.Struct({"k": pl.Int64}))}), [{"c": [{"k": 1}]}, {"c": []}, None]),
+        "list-of-list-of-struct": (pl.List(pl.List(pl.Struct({"k": pl.Int64}))), [[[{"k": 1}]], [], None]),
+        "list-of-struct-of-list": (pl.List(pl.Struct({"c": pl.List(pl.Int64)})), [[{"c": [1]}], [], None]),
     }[kind]
     return pl.Series("v", values, dtype=dtype)
 
@@ -147,3 +156,38 @@ def test_an_empty_frame_behaves_as_on_the_cpu_engine(monkeypatch: Any, dtype: st
     on_cpu = outcome()
     sent = gpu_target(monkeypatch)
     assert outcome() == on_cpu and sent == []
+
+
+@pytest.mark.parametrize("where", [{"nope": 1}, {"id": 2**70}, {"nope": 1, "keep": 1}], ids=["absent-column", "beyond-int64", "absent-and-keep"])
+def test_a_predicate_that_reads_no_column_sends_no_plan(monkeypatch: Any, where: Any) -> None:
+    """Such a filter lowers to a constant; on Polars < 1.36 its plan would keep every column of the frame."""
+    pl = pytest.importorskip("polars")
+    from graphistry.compute.gfql.lazy.engine.polars import predicates
+    from graphistry.compute.gfql.strictness import strictness_scope
+
+    frame = pl.DataFrame([pl.Series("id", [1, 2, 3]), pl.Series("keep", [1, 1, 0]), column(pl, "binary")])
+    with strictness_scope("quiet"):  # as in a query, where an absent column is null
+        expected = predicates.filter_by_dict_polars(frame, where)
+        sent = gpu_target(monkeypatch)
+        out = predicates.filter_by_dict_polars(frame, where)
+    assert out.height == expected.height == 0 and out.schema == frame.schema and sent == []
+
+
+@pytest.mark.parametrize("kind", ["binary", "object", "categorical"])
+def test_the_mask_plan_holds_only_the_predicate_columns(monkeypatch: Any, kind: str) -> None:
+    pl = pytest.importorskip("polars")
+    from graphistry.compute.gfql import lazy
+    from graphistry.compute.gfql.lazy.engine.polars import predicates
+
+    frame = pl.DataFrame([pl.Series("id", [1, 2, 3]), pl.Series("keep", [1, 1, 0]), column(pl, kind)])
+    plans: List[str] = []
+    gpu_target(monkeypatch)
+
+    def collect(plan: Any, **kwargs: Any) -> Any:
+        plans.append(plan.explain(optimized=False))
+        return plan.collect()
+
+    monkeypatch.setattr(lazy, "collect_active", collect)
+    out = predicates.filter_by_dict_polars(frame, {"id": 2, "keep": 1})
+    assert out["id"].to_list() == [2] and out.schema == frame.schema
+    assert len(plans) == 1 and '"v"' not in plans[0] and '"keep"' in plans[0]

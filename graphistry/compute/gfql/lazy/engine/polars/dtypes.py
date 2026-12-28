@@ -55,16 +55,16 @@ def is_numeric(dt: "Optional[PolarsDType]") -> bool:
 
 
 def cudf_polars_holds(dtype: "Union[pl.DataType, pl.datatypes.DataTypeClass]") -> bool:
-    """Whether cuDF-Polars can hold a column of this dtype.
+    """Whether cuDF-Polars 26.02 is known to take a column of this dtype.
 
-    An allowlist, after ``_from_polars`` in ``cudf_polars/containers/datatype.py``, so an unlisted type stays on the host. ``Null`` is left out:
-    the 26.02 device refuses it."""
+    An allowlist of what the device accepted, so anything else stays on the host: nested types only as ``List(Int64)``, and a ``Struct`` of
+    ``Int64``, ``String`` or ``List(Int64)`` fields (a ``List`` of ``Struct`` is refused). ``Null`` is refused too."""
     import polars as pl
 
     if isinstance(dtype, pl.List):
-        return cudf_polars_holds(dtype.inner)
+        return dtype.inner == pl.Int64
     if isinstance(dtype, pl.Struct):
-        return all(cudf_polars_holds(field.dtype) for field in dtype.fields)
+        return all(f.dtype == pl.Int64 or f.dtype == pl.String or (isinstance(f.dtype, pl.List) and f.dtype.inner == pl.Int64) for f in dtype.fields)
     return dtype.base_type() in (
         pl.Boolean, pl.Int8, pl.Int16, pl.Int32, pl.Int64, pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64, pl.Float32, pl.Float64,
         pl.String, pl.Date, pl.Datetime, pl.Duration, pl.Decimal)

@@ -950,10 +950,11 @@ def filter_by_dict_polars(df: "PolarsFrameT", filter_dict: "Optional[Dict[str, A
             return df.filter(combined)  # nothing to compute: the host keeps the scalar-mismatch behaviour of the CPU engine
         host_only = {name for name, dtype in df.schema.items() if not cudf_polars_holds(dtype)}
         if host_only:
-            if host_only.intersection(combined.meta.root_names()):
-                return df.filter(combined)  # the predicate reads such a column: evaluated on the host, as before #2710
-            # only the predicate's own columns go to the GPU, the rows are gathered here
-            mask = collect_active(df.lazy().select(combined)).to_series()
+            read = list(dict.fromkeys(combined.meta.root_names()))
+            if not read or host_only.intersection(read):
+                return df.filter(combined)  # it reads such a column (as before #2710), or no column at all: evaluated on the host
+            # only the predicate's own columns go to the GPU, selected here: older Polars plans keep every column of the frame
+            mask = collect_active(df.select(read).lazy().select(combined)).to_series()
             return pl.DataFrame([column.filter(mask) for column in df.iter_columns()])
         return collect_active(df.lazy().filter(combined))
     return df.filter(combined)
