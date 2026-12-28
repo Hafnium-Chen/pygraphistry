@@ -946,6 +946,10 @@ def filter_by_dict_polars(df: "PolarsFrameT", filter_dict: "Optional[Dict[str, A
     if combined is None:
         return df
     if isinstance(df, pl.DataFrame) and active_target() == ExecutionTarget.GPU:
+        if any(dtype in (pl.Categorical, pl.Enum, pl.Null) for dtype in df.dtypes):
+            # cudf-polars cannot hold these columns: only the predicate's own columns go to the GPU, the rows are gathered here
+            mask = collect_active(df.lazy().select(combined)).to_series()
+            return pl.DataFrame([column.filter(mask) for column in df.iter_columns()])
         return collect_active(df.lazy().filter(combined))
     return df.filter(combined)
 

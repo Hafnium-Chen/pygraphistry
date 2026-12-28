@@ -9,9 +9,15 @@ from graphistry.compute.typing import DataFrameT
 @lru_cache(maxsize=1)
 def cudf_version() -> Tuple[int, int]:
     """Return the installed cuDF major/minor version, parsed once on first GPU use."""
-    import cudf
+    try:
+        import cudf
 
-    parts = cudf.__version__.split(".")
+        version = cudf.__version__
+    except ImportError:  # ``polars-gpu`` needs cuDF-Polars only, which carries the same RAPIDS version
+        import cudf_polars
+
+        version = cudf_polars.__version__
+    parts = version.split(".")
     return int(parts[0]), int(parts[1])
 
 
