@@ -18,6 +18,19 @@ def test_the_version_gate_works_without_the_cudf_package(monkeypatch: Any) -> No
         cudf_compat.cudf_version.cache_clear()
 
 
+def test_the_version_gate_reads_a_cudf_that_offers_only_a_version(monkeypatch: Any) -> None:
+    """The version is all the gate asks of cuDF, so a stub without ``DataFrame`` must not send it to cuDF-Polars."""
+    stub = types.ModuleType("cudf")
+    stub.__version__ = "25.02.00"  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "cudf", stub)
+    monkeypatch.setitem(sys.modules, "cudf_polars", None)  # ``import cudf_polars`` raises
+    cudf_compat.cudf_version.cache_clear()
+    try:
+        assert cudf_compat.cudf_version() == (25, 2)
+    finally:
+        cudf_compat.cudf_version.cache_clear()
+
+
 def test_the_version_gate_survives_a_cudf_import_that_fails_otherwise(monkeypatch: Any) -> None:
     """A broken CUDA install can fail the import with something other than ImportError."""
 

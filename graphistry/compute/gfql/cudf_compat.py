@@ -4,17 +4,17 @@ from typing import Any, Tuple
 
 from graphistry.compute.gfql.cache_registry import register_process_singleton
 from graphistry.compute.typing import DataFrameT
-from graphistry.utils.lazy_import import lazy_cudf_import
 
 
 @lru_cache(maxsize=1)
 def cudf_version() -> Tuple[int, int]:
     """Return the installed cuDF major/minor version, parsed once on first GPU use."""
-    found, _, cudf = lazy_cudf_import()  # also False when a broken CUDA install fails with something other than ImportError
-    if found:
+    try:
+        import cudf
+
         version = cudf.__version__
-    else:  # ``polars-gpu`` needs cuDF-Polars only, which carries the same RAPIDS version
-        import cudf_polars
+    except Exception:  # not installed (``polars-gpu`` needs cuDF-Polars only), or a broken CUDA install, which raises other things too
+        import cudf_polars  # same RAPIDS version
 
         version = cudf_polars.__version__
     parts = version.split(".")
