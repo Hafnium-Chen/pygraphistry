@@ -946,8 +946,13 @@ def filter_by_dict_polars(df: "PolarsFrameT", filter_dict: "Optional[Dict[str, A
     if combined is None:
         return df
     if isinstance(df, pl.DataFrame) and active_target() == ExecutionTarget.GPU:
-        if any(dtype in (pl.Categorical, pl.Enum, pl.Null) for dtype in df.dtypes):
-            # cudf-polars cannot hold these columns: only the predicate's own columns go to the GPU, the rows are gathered here
+        if df.height == 0:
+            return df.clone()  # nothing to compute; an empty Boolean column against text would need a cast cudf-polars lacks
+        host_only = [name for name, dtype in df.schema.items() if dtype in (pl.Categorical, pl.Enum, pl.Null)]  # cudf-polars cannot hold these
+        if host_only:
+            if set(combined.meta.root_names()) & set(host_only):
+                return df.filter(combined)  # the predicate reads such a column: evaluated on the host, as before #2710
+            # only the predicate's own columns go to the GPU, the rows are gathered here
             mask = collect_active(df.lazy().select(combined)).to_series()
             return pl.DataFrame([column.filter(mask) for column in df.iter_columns()])
         return collect_active(df.lazy().filter(combined))
