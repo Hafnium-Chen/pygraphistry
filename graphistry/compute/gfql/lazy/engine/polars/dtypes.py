@@ -7,7 +7,7 @@ fixed at one site. Polars imported lazily (optional dependency), per engine conv
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, List, Optional, Union
 
 if TYPE_CHECKING:
     import polars as pl
@@ -52,6 +52,22 @@ def is_unsigned(dt: "Optional[PolarsDType]") -> bool:
 def is_numeric(dt: "Optional[PolarsDType]") -> bool:
     """Integer or float — the operand types polars arithmetic/comparison accepts."""
     return is_int(dt) or is_float(dt)
+
+
+def cudf_polars_holds(dtype: "Union[pl.DataType, pl.datatypes.DataTypeClass]") -> bool:
+    """Whether cuDF-Polars can hold a column of this dtype.
+
+    An allowlist, after ``_from_polars`` in ``cudf_polars/containers/datatype.py``, so an unlisted type stays on the host. ``Null`` is left out:
+    the 26.02 device refuses it."""
+    import polars as pl
+
+    if isinstance(dtype, pl.List):
+        return cudf_polars_holds(dtype.inner)
+    if isinstance(dtype, pl.Struct):
+        return all(cudf_polars_holds(field.dtype) for field in dtype.fields)
+    return dtype.base_type() in (
+        pl.Boolean, pl.Int8, pl.Int16, pl.Int32, pl.Int64, pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64, pl.Float32, pl.Float64,
+        pl.String, pl.Date, pl.Datetime, pl.Duration, pl.Decimal)
 
 
 def is_stringlike(dt: "Optional[PolarsDType]") -> bool:

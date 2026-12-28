@@ -10,7 +10,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
-- **GFQL `engine="polars-gpu"` filters on frames with `Categorical`, `Enum` or `Null` columns (including filters on them), and filters of an empty frame that compare a Boolean column with text,** answer again, as in 0.62.2, instead of raising `NotImplementedError`: only the columns the filter reads go to the GPU, and a filter that reads one of these column types runs on the CPU.
+- **GFQL `engine="polars-gpu"` filters on frames with columns cuDF-Polars cannot hold (`Categorical`, `Enum`, `Null`, `Binary`, `Object`, `Array`, `Time`, `Int128`, and lists or structs of these), including filters on them, and filters of an empty frame,** answer again, as in 0.62.2, instead of raising `NotImplementedError`: only the columns the filter reads go to the GPU, and a filter that reads one of these column types runs on the CPU.
 - **GFQL `engine="polars-gpu"` without the `cudf` package**: `count(DISTINCT ...)` raised `ModuleNotFoundError` where only cuDF-Polars is installed; the RAPIDS version is now read from `cudf_polars` when `cudf` cannot be imported.
 - **GFQL two-hop path counts** (#3083): Polars now widens degree counters before multiplication and summation for queries such as `MATCH (a:Person)-[:FOLLOWS]->(b:Person)-[:FOLLOWS]->(c:Person) RETURN count(*) AS paths`, preventing silent UInt32 overflow on high-degree sparse graphs.
 

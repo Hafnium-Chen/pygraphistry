@@ -27,7 +27,7 @@ from graphistry.compute.predicates.is_in import IsIn
 from graphistry.compute.predicates.str import AlwaysNull, Contains, Endswith, Fullmatch, Match, Startswith, string_predicate_raises_on_nonstring
 from graphistry.compute.filter_by_dict import resolve_filter_column_or_absent
 from graphistry.compute.gfql.strictness import absent_column_matches
-from .dtypes import is_int as _dtype_integer, is_lazy, is_numeric as _dtype_numeric, is_stringlike as _dtype_stringlike
+from .dtypes import cudf_polars_holds, is_int as _dtype_integer, is_lazy, is_numeric as _dtype_numeric, is_stringlike as _dtype_stringlike
 from .membership import _integer_bounds, is_in_values
 
 if TYPE_CHECKING:
@@ -947,10 +947,10 @@ def filter_by_dict_polars(df: "PolarsFrameT", filter_dict: "Optional[Dict[str, A
         return df
     if isinstance(df, pl.DataFrame) and active_target() == ExecutionTarget.GPU:
         if df.height == 0:
-            return df.clone()  # nothing to compute; an empty Boolean column against text would need a cast cudf-polars lacks
-        host_only = [name for name, dtype in df.schema.items() if dtype in (pl.Categorical, pl.Enum, pl.Null)]  # cudf-polars cannot hold these
+            return df.filter(combined)  # nothing to compute: the host keeps the scalar-mismatch behaviour of the CPU engine
+        host_only = {name for name, dtype in df.schema.items() if not cudf_polars_holds(dtype)}
         if host_only:
-            if set(combined.meta.root_names()) & set(host_only):
+            if host_only.intersection(combined.meta.root_names()):
                 return df.filter(combined)  # the predicate reads such a column: evaluated on the host, as before #2710
             # only the predicate's own columns go to the GPU, the rows are gathered here
             mask = collect_active(df.lazy().select(combined)).to_series()
